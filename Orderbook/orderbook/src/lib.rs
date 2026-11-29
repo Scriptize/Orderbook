@@ -3,6 +3,7 @@ use chrono::{DateTime, Local, NaiveDateTime, TimeDelta, Timelike};
 use log::{debug, error, info, trace, warn};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::num::NonZeroU32;
 use std::{
     cell::RefCell,
     collections::{btree_map::Entry, BTreeMap, HashMap},
@@ -15,10 +16,12 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+use crate::LimitPolicy::{FillAndKill, GoodTillCancel};
+
 /// Represents the type of an order in the orderbook.
 /// Determines how the order is handled regarding matching, cancellation, and expiry.
-#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
-pub enum OrderType {
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+pub enum LimitPolicy {
     /// Persistent order until explicitly cancelled.
     GoodTillCancel,
     /// Expires automatically at the end of the trading day.
@@ -27,17 +30,38 @@ pub enum OrderType {
     FillAndKill,
     /// Only executes if it can be fully filled immediately, otherwise cancels.
     FillOrKill,
-    /// Executes at the best available price, does not specify a price.
+}
+
+impl std::fmt::Display for LimitPolicy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LimitPolicy::GoodTillCancel => write!(f, "GTC"),
+            LimitPolicy::GoodForDay => write!(f, "GFD"),
+            LimitPolicy::FillAndKill => write!(f, "F&K"),
+            LimitPolicy::FillOrKill => write!(f, "FOK"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+pub enum OrderType {
+    Limit { price: Price, policy: LimitPolicy },
     Market,
+}
+
+impl OrderType {
+    pub fn get_policy(&self) -> Option<LimitPolicy> {
+        match self {
+            Self::Limit { policy, .. } => Some(*policy),
+            Self::Market => None,
+        }
+    }
 }
 
 impl std::fmt::Display for OrderType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            OrderType::GoodTillCancel => write!(f, "GTC"),
-            OrderType::GoodForDay => write!(f, "GFD"),
-            OrderType::FillAndKill => write!(f, "F&K"),
-            OrderType::FillOrKill => write!(f, "FOK"),
+            OrderType::Limit { price, policy } => write!(f, "Limit({},{})", price, policy),
             OrderType::Market => write!(f, "Market"),
         }
     }
@@ -58,10 +82,18 @@ impl std::fmt::Display for Side {
     }
 }
 
-type Price = i32;
 type Quantity = u32;
 type OrderId = u32;
 type ActorId = u32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub struct Price(NonZeroU32);
+
+impl std::fmt::Display for Price {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LevelInfo {
@@ -99,15 +131,12 @@ impl OrderbookLevelInfos {
 pub struct Order {
     ///Order Owner
     actor_id: ActorId,
-    /// Limit/market/GTC classification for matching behavior.
+    /// Limit/market/GTC classification for matching behavior. Limit orders have a concrete price, market orders are price-less.
     order_type: OrderType,
     /// Unique identifier assigned by the client/system.
     order_id: OrderId,
     /// Buy or Sell.
     side: Side,
-    /// Limit price. For market orders created via [`Order::new_market`], this
-    /// is initialized to a sentinel and may later be set by [`Order::to_good_till_cancel`].
-    price: Price,
     /// Quantity at creation time.
     initial_quantity: Quantity,
     /// Shares/contracts not yet executed.
@@ -135,15 +164,10 @@ impl Order {
         order_type: OrderType,
         order_id: OrderId,
         side: Side,
-        price: Price,
         quantity: Quantity,
     ) -> Result<Self, OrderbookError> {
         if quantity == 0 {
             return Err(OrderbookError::InvalidQuantity);
-        }
-
-        if price <= 0 {
-            return Err(OrderbookError::InvalidPrice);
         }
 
         Ok(Self {
@@ -151,30 +175,11 @@ impl Order {
             order_type,
             order_id,
             side,
-            price,
             initial_quantity: quantity,
             remaining_quantity: quantity,
             filled_quantity: 0,
             filled: false,
         })
-    }
-
-    /// Initializes `price` to a sentinel (e.g., `i32::MIN`) since market
-    /// orders are price-less until optionally converted via [`Order::to_good_till_cancel`].
-    pub fn new_market(
-        actor_id: ActorId,
-        order_id: OrderId,
-        side: Side,
-        quantity: Quantity,
-    ) -> Result<Self, OrderbookError> {
-        Self::new(
-            actor_id,
-            OrderType::Market,
-            order_id,
-            side,
-            i32::MIN,
-            quantity,
-        )
     }
 
     /// Converts a **market** order into **good-till-cancel** with a concrete limit `price`.
@@ -184,8 +189,10 @@ impl Order {
     pub fn to_good_till_cancel(&mut self, price: Price) -> Result<(), String> {
         match self.get_order_type() {
             OrderType::Market => {
-                self.price = price;
-                self.order_type = OrderType::GoodTillCancel;
+                self.order_type = OrderType::Limit {
+                    price,
+                    policy: GoodTillCancel,
+                };
                 Ok(())
             }
             _ => Err("Order cannot have its price adjusted, only market orders can.".to_string()),
@@ -204,7 +211,11 @@ impl Order {
 
     /// Returns the current limit price.
     pub const fn get_price(&self) -> Price {
-        self.price
+        if let OrderType::Limit { price, .. } = self.order_type {
+            price
+        } else {
+            panic!("Order is not a limit order");
+        }
     }
 
     /// Returns the current order type.
@@ -325,12 +336,19 @@ impl OrderModify {
     /// # Parameters
     /// - `order_type`: The desired type for the new order (e.g., `OrderType::Limit`).
     pub fn to_order(&self, order_type: OrderType) -> Result<Order, OrderbookError> {
+        let order_type = match order_type {
+            OrderType::Limit { policy, .. } => OrderType::Limit {
+                price: self.get_price(),
+                policy,
+            },
+            OrderType::Market => OrderType::Market,
+        };
+
         Order::new(
             self.get_actor_id(),
             order_type,
             self.get_order_id(),
             self.get_side(),
-            self.get_price(),
             self.get_quantity(),
         )
     }
@@ -598,14 +616,15 @@ impl Orderbook {
 
         let price = order.get_price();
         let quantity = order.get_initial_quantity();
+        let order_policy = order_type.get_policy().unwrap();
 
         // --- F&K ---
-        if order_type == OrderType::FillAndKill && !self.can_match(side, price) {
+        if order_policy == LimitPolicy::FillAndKill && !self.can_match(side, price) {
             return Err(OrderbookError::FillAndKillNotMatchable);
         }
 
         // --- FOK ---
-        if order_type == OrderType::FillOrKill && !self.can_fully_fill(side, price, quantity) {
+        if order_policy == LimitPolicy::FillOrKill && !self.can_fully_fill(side, price, quantity) {
             return Err(OrderbookError::FillOrKillNotFillable);
         }
 
@@ -813,7 +832,7 @@ impl Orderbook {
             let ask_id = self.asks.get(&ask_price).unwrap().order_ids[0];
 
             // --- READ ONLY FIRST ---
-            let (bid_remaining, ask_remaining, bid_type, ask_type, bid_actor_id, ask_actor_id);
+            let (bid_remaining, ask_remaining, bid_policy, ask_policy, bid_actor_id, ask_actor_id);
 
             {
                 let mut bid = self.orders.get(&bid_id).unwrap();
@@ -822,8 +841,8 @@ impl Orderbook {
                 bid_remaining = bid.get_remaining_quantity();
                 ask_remaining = ask.get_remaining_quantity();
 
-                bid_type = bid.get_order_type();
-                ask_type = ask.get_order_type();
+                bid_policy = bid.get_order_type().get_policy().unwrap();
+                ask_policy = ask.get_order_type().get_policy().unwrap();
 
                 bid_actor_id = bid.actor_id;
                 ask_actor_id = ask.actor_id;
@@ -900,18 +919,26 @@ impl Orderbook {
                 info!("Ask Order #{} filled; removing from book...", ask_id);
                 self.remove_order_from_book(ask_id, ask_price, Side::Sell);
             }
-
-            // --- F&K CLEANUP
-            if !bid_filled && bid_type == OrderType::FillAndKill {
-                info!("Removing partially filled F&K bid order_id {}", bid_id);
-                self.remove_order_from_book(bid_id, bid_price, Side::Buy);
-            }
-
-            if !ask_filled && ask_type == OrderType::FillAndKill {
-                info!("Removing partially filled F&K ask order_id {}", ask_id);
-                self.remove_order_from_book(ask_id, ask_price, Side::Sell);
-            }
         }
+
+        // // --- F&K CLEANUP
+        let remaining_f_and_k_orders: Vec<OrderId> = self
+            .orders
+            .iter()
+            .filter_map(|(&order_id, order)| {
+                if let Some(policy) = order.get_order_type().get_policy() {
+                    if policy == LimitPolicy::FillAndKill {
+                        return Some(order_id);
+                    }
+                }
+                None
+            })
+            .collect();
+
+        for order_id in remaining_f_and_k_orders {
+            self.cancel_order(order_id);
+        }
+
         MatchResult {
             trades,
             filled_orders,
