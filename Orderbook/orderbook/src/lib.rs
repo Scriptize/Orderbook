@@ -87,7 +87,31 @@ type OrderId = u32;
 type ActorId = u32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-pub struct Price(NonZeroU32);
+pub struct Price(pub NonZeroU32);
+
+impl std::ops::Sub for Price {
+    type Output = Price;
+
+    fn sub(self, other: Price) -> Price {
+        Price(NonZeroU32::new(self.0.get() - other.0.get()).unwrap())
+    }
+}
+
+impl std::ops::Add for Price {
+    type Output = Price;
+
+    fn add(self, other: Price) -> Price {
+        Price(NonZeroU32::new(self.0.get() + other.0.get()).unwrap())
+    }
+}
+
+impl std::ops::Div<u32> for Price {
+    type Output = Price;
+
+    fn div(self, other: u32) -> Price {
+        Price(NonZeroU32::new(self.0.get() / other).unwrap())
+    }
+}
 
 impl std::fmt::Display for Price {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -775,10 +799,10 @@ impl Orderbook {
 
             // update indicies, remove() shifts left
 
-            for i in idx..level.order_ids.len() {
-                let moved_id = level.order_ids[i];
+            for (i, id) in level.order_ids.iter().enumerate().take(level.order_ids.len()).skip(idx) {
+                let moved_id = id;
 
-                if let Some(e) = self.order_index.get_mut(&moved_id) {
+                if let Some(e) = self.order_index.get_mut(moved_id) {
                     e.location = i
                 }
             }
