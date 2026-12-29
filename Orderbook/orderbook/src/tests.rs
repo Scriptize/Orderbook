@@ -1,14 +1,28 @@
 use super::*;
 use std::collections::HashSet;
 
+fn price(value: u32) -> Price {
+    Price(std::num::NonZeroU32::new(value).expect("price must be non-zero"))
+}
+
 fn make_order(
     order_id: OrderId,
-    order_type: OrderType,
+    policy: LimitPolicy,
     side: Side,
-    price: Price,
+    price_value: u32,
     quantity: Quantity,
 ) -> Order {
-    Order::new(0, order_type, order_id, side, price, quantity).unwrap()
+    Order::new(
+        0,
+        OrderType::Limit {
+            price: price(price_value),
+            policy,
+        },
+        order_id,
+        side,
+        quantity,
+    )
+    .unwrap()
 }
 
 fn assert_orderbook_invariants(orderbook: &Orderbook) {
@@ -119,18 +133,36 @@ fn test_orderbook_add_order_updates_level_aggregates() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Buy, 100, 20))
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            20,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(3, OrderType::GoodTillCancel, Side::Buy, 100, 30))
+        .add_order(make_order(
+            3,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            30,
+        ))
         .unwrap();
 
-    let level = orderbook.bids.get(&100).unwrap();
+    let level = orderbook.bids.get(&price(100)).unwrap();
 
     assert_eq!(orderbook.size(), 3);
     assert_eq!(level.order_ids, vec![1, 2, 3]);
@@ -145,20 +177,38 @@ fn test_cancel_middle_order_repairs_indices() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Buy, 100, 20))
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            20,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(3, OrderType::GoodTillCancel, Side::Buy, 100, 30))
+        .add_order(make_order(
+            3,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            30,
+        ))
         .unwrap();
 
     orderbook.cancel_order(2).unwrap();
 
-    let level = orderbook.bids.get(&100).unwrap();
+    let level = orderbook.bids.get(&price(100)).unwrap();
 
     assert_eq!(level.order_ids, vec![1, 3]);
     assert_eq!(level.total_quantity, 40);
@@ -176,12 +226,18 @@ fn test_cancel_final_order_removes_price_level() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     orderbook.cancel_order(1).unwrap();
 
-    assert!(!orderbook.bids.contains_key(&100));
+    assert!(!orderbook.bids.contains_key(&price(100)));
     assert!(orderbook.orders.is_empty());
     assert!(orderbook.order_index.is_empty());
 
@@ -193,15 +249,33 @@ fn test_orderbook_cancel_order() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(3, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            3,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     orderbook.cancel_order(1).unwrap();
@@ -222,16 +296,22 @@ fn test_modify_order_moves_order_to_new_level() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     orderbook
-        .modify_order(OrderModify::new(0, 1, Side::Buy, 101, 7))
+        .modify_order(OrderModify::new(0, 1, Side::Buy, price(101), 7))
         .unwrap();
 
-    assert!(!orderbook.bids.contains_key(&100));
+    assert!(!orderbook.bids.contains_key(&price(100)));
 
-    let level = orderbook.bids.get(&101).unwrap();
+    let level = orderbook.bids.get(&price(101)).unwrap();
 
     assert_eq!(level.order_ids, vec![1]);
     assert_eq!(level.total_quantity, 7);
@@ -245,15 +325,27 @@ fn test_order_modify_order_matches_after_side_change() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     let result = orderbook
-        .modify_order(OrderModify::new(0, 2, Side::Sell, 100, 10))
+        .modify_order(OrderModify::new(0, 2, Side::Sell, price(100), 10))
         .unwrap();
 
     assert_eq!(result.get_trades().len(), 1);
@@ -266,13 +358,19 @@ fn test_orderbook_wont_match_non_crossing_orders() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     let result = orderbook
         .add_order(make_order(
             2,
-            OrderType::GoodTillCancel,
+            LimitPolicy::GoodTillCancel,
             Side::Sell,
             101,
             10,
@@ -281,8 +379,8 @@ fn test_orderbook_wont_match_non_crossing_orders() {
 
     assert!(result.get_trades().is_empty());
     assert_eq!(orderbook.size(), 2);
-    assert!(orderbook.bids.contains_key(&100));
-    assert!(orderbook.asks.contains_key(&101));
+    assert!(orderbook.bids.contains_key(&price(100)));
+    assert!(orderbook.asks.contains_key(&price(101)));
 
     assert_orderbook_invariants(&orderbook);
 }
@@ -292,11 +390,23 @@ fn test_orderbook_wont_match_same_side_orders() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     let result = orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     assert!(result.get_trades().is_empty());
@@ -309,20 +419,32 @@ fn test_orderbook_can_match() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Sell, 100, 1))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            100,
+            1,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Buy, 80, 1))
+        .add_order(make_order(2, LimitPolicy::GoodTillCancel, Side::Buy, 80, 1))
         .unwrap();
 
     let result = orderbook
-        .add_order(make_order(3, OrderType::GoodTillCancel, Side::Buy, 105, 1))
+        .add_order(make_order(
+            3,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            105,
+            1,
+        ))
         .unwrap();
 
     assert_eq!(result.get_trades().len(), 1);
     assert_eq!(orderbook.size(), 1);
-    assert_eq!(*orderbook.bids.first_key_value().unwrap().0, 80);
+    assert_eq!(*orderbook.bids.first_key_value().unwrap().0, price(80));
     assert!(orderbook.asks.is_empty());
     assert_orderbook_invariants(&orderbook);
 }
@@ -332,21 +454,33 @@ fn test_partial_fill_updates_aggregates_at_different_prices() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 105, 10))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            105,
+            10,
+        ))
         .unwrap();
 
     let result = orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Sell, 100, 4))
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            100,
+            4,
+        ))
         .unwrap();
 
     assert_eq!(result.get_trades().len(), 1);
 
-    let bid_level = orderbook.bids.get(&105).unwrap();
+    let bid_level = orderbook.bids.get(&price(105)).unwrap();
 
     assert_eq!(bid_level.order_ids, vec![1]);
     assert_eq!(bid_level.total_quantity, 6);
     assert_eq!(bid_level.order_count, 1);
-    assert!(!orderbook.asks.contains_key(&100));
+    assert!(!orderbook.asks.contains_key(&price(100)));
     assert_eq!(
         orderbook.orders.get(&1).unwrap().get_remaining_quantity(),
         6
@@ -361,13 +495,19 @@ fn test_full_fill_removes_both_levels() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 105, 10))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            105,
+            10,
+        ))
         .unwrap();
 
     let result = orderbook
         .add_order(make_order(
             2,
-            OrderType::GoodTillCancel,
+            LimitPolicy::GoodTillCancel,
             Side::Sell,
             100,
             10,
@@ -388,26 +528,38 @@ fn test_can_fully_fill_buy_across_multiple_ask_levels() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Sell, 100, 4))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            100,
+            4,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Sell, 101, 6))
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            101,
+            6,
+        ))
         .unwrap();
 
     orderbook
         .add_order(make_order(
             3,
-            OrderType::GoodTillCancel,
+            LimitPolicy::GoodTillCancel,
             Side::Sell,
             102,
             100,
         ))
         .unwrap();
 
-    assert!(orderbook.can_fully_fill(Side::Buy, 101, 10));
-    assert!(!orderbook.can_fully_fill(Side::Buy, 101, 11));
-    assert!(!orderbook.can_fully_fill(Side::Buy, 99, 1));
+    assert!(orderbook.can_fully_fill(Side::Buy, price(101), 10));
+    assert!(!orderbook.can_fully_fill(Side::Buy, price(101), 11));
+    assert!(!orderbook.can_fully_fill(Side::Buy, price(99), 1));
 
     assert_orderbook_invariants(&orderbook);
 }
@@ -417,26 +569,38 @@ fn test_can_fully_fill_sell_across_multiple_bid_levels() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 102, 4))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            102,
+            4,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Buy, 101, 6))
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            101,
+            6,
+        ))
         .unwrap();
 
     orderbook
         .add_order(make_order(
             3,
-            OrderType::GoodTillCancel,
+            LimitPolicy::GoodTillCancel,
             Side::Buy,
             100,
             100,
         ))
         .unwrap();
 
-    assert!(orderbook.can_fully_fill(Side::Sell, 101, 10));
-    assert!(!orderbook.can_fully_fill(Side::Sell, 101, 11));
-    assert!(!orderbook.can_fully_fill(Side::Sell, 103, 1));
+    assert!(orderbook.can_fully_fill(Side::Sell, price(101), 10));
+    assert!(!orderbook.can_fully_fill(Side::Sell, price(101), 11));
+    assert!(!orderbook.can_fully_fill(Side::Sell, price(103), 1));
 
     assert_orderbook_invariants(&orderbook);
 }
@@ -446,15 +610,27 @@ fn test_fill_or_kill_fills_across_multiple_levels() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Sell, 100, 4))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            100,
+            4,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Sell, 101, 6))
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            101,
+            6,
+        ))
         .unwrap();
 
     let result = orderbook
-        .add_order(make_order(3, OrderType::FillOrKill, Side::Buy, 101, 10))
+        .add_order(make_order(3, LimitPolicy::FillOrKill, Side::Buy, 101, 10))
         .unwrap();
 
     assert_eq!(result.get_trades().len(), 2);
@@ -470,19 +646,31 @@ fn test_rejected_fill_or_kill_does_not_mutate_book() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Sell, 100, 4))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            100,
+            4,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Sell, 101, 6))
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            101,
+            6,
+        ))
         .unwrap();
 
-    let result = orderbook.add_order(make_order(3, OrderType::FillOrKill, Side::Buy, 101, 11));
+    let result = orderbook.add_order(make_order(3, LimitPolicy::FillOrKill, Side::Buy, 101, 11));
 
     assert!(matches!(result, Err(OrderbookError::FillOrKillNotFillable)));
     assert_eq!(orderbook.size(), 2);
-    assert_eq!(orderbook.asks.get(&100).unwrap().total_quantity, 4);
-    assert_eq!(orderbook.asks.get(&101).unwrap().total_quantity, 6);
+    assert_eq!(orderbook.asks.get(&price(100)).unwrap().total_quantity, 4);
+    assert_eq!(orderbook.asks.get(&price(101)).unwrap().total_quantity, 6);
     assert!(!orderbook.orders.contains_key(&3));
 
     assert_orderbook_invariants(&orderbook);
@@ -493,11 +681,17 @@ fn test_partially_filled_fill_and_kill_removes_remainder() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Sell, 100, 4))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            100,
+            4,
+        ))
         .unwrap();
 
     let result = orderbook
-        .add_order(make_order(2, OrderType::FillAndKill, Side::Buy, 100, 10))
+        .add_order(make_order(2, LimitPolicy::FillAndKill, Side::Buy, 100, 10))
         .unwrap();
 
     assert_eq!(result.get_trades().len(), 1);
@@ -510,14 +704,64 @@ fn test_partially_filled_fill_and_kill_removes_remainder() {
 }
 
 #[test]
+fn test_fill_and_kill_matches_multiple_orders_before_cancelling_remainder() {
+    let mut orderbook = Orderbook::new();
+
+    orderbook
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            100,
+            4,
+        ))
+        .unwrap();
+    orderbook
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            101,
+            3,
+        ))
+        .unwrap();
+
+    let result = orderbook
+        .add_order(make_order(3, LimitPolicy::FillAndKill, Side::Buy, 101, 10))
+        .unwrap();
+
+    assert_eq!(result.get_trades().len(), 2);
+    assert_eq!(
+        result
+            .get_trades()
+            .iter()
+            .map(|trade| trade.get_trade_quantity())
+            .sum::<Quantity>(),
+        7
+    );
+    assert!(!orderbook.orders.contains_key(&3));
+    assert!(!orderbook.order_index.contains_key(&3));
+    assert!(orderbook.bids.is_empty());
+    assert!(orderbook.asks.is_empty());
+
+    assert_orderbook_invariants(&orderbook);
+}
+
+#[test]
 fn test_orderbook_will_cancel_unmatched_fill_and_kill() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 250, 5))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            250,
+            5,
+        ))
         .unwrap();
 
-    let result = orderbook.add_order(make_order(2, OrderType::FillAndKill, Side::Buy, 100, 10));
+    let result = orderbook.add_order(make_order(2, LimitPolicy::FillAndKill, Side::Buy, 100, 10));
 
     assert!(matches!(
         result,
@@ -533,10 +777,16 @@ fn test_orderbook_will_cancel_fok_when_liquidity_is_insufficient() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Sell, 100, 5))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Sell,
+            100,
+            5,
+        ))
         .unwrap();
 
-    let result = orderbook.add_order(make_order(2, OrderType::FillOrKill, Side::Buy, 100, 10));
+    let result = orderbook.add_order(make_order(2, LimitPolicy::FillOrKill, Side::Buy, 100, 10));
 
     assert!(matches!(result, Err(OrderbookError::FillOrKillNotFillable)));
     assert_eq!(orderbook.size(), 1);
@@ -549,17 +799,29 @@ fn test_snapshot_reports_level_aggregates() {
     let mut orderbook = Orderbook::new();
 
     orderbook
-        .add_order(make_order(1, OrderType::GoodTillCancel, Side::Buy, 100, 10))
+        .add_order(make_order(
+            1,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            10,
+        ))
         .unwrap();
 
     orderbook
-        .add_order(make_order(2, OrderType::GoodTillCancel, Side::Buy, 100, 20))
+        .add_order(make_order(
+            2,
+            LimitPolicy::GoodTillCancel,
+            Side::Buy,
+            100,
+            20,
+        ))
         .unwrap();
 
     orderbook
         .add_order(make_order(
             3,
-            OrderType::GoodTillCancel,
+            LimitPolicy::GoodTillCancel,
             Side::Sell,
             101,
             15,
@@ -569,10 +831,10 @@ fn test_snapshot_reports_level_aggregates() {
     let snapshot = orderbook.get_order_infos();
 
     assert_eq!(snapshot.get_bids().len(), 1);
-    assert_eq!(snapshot.get_bids()[0].price, 100);
+    assert_eq!(snapshot.get_bids()[0].price, price(100));
     assert_eq!(snapshot.get_bids()[0].quantity, 30);
     assert_eq!(snapshot.get_asks().len(), 1);
-    assert_eq!(snapshot.get_asks()[0].price, 101);
+    assert_eq!(snapshot.get_asks()[0].price, price(101));
     assert_eq!(snapshot.get_asks()[0].quantity, 15);
 
     assert_orderbook_invariants(&orderbook);
@@ -584,7 +846,7 @@ fn test_snapshot_reports_level_aggregates() {
 //
 //     orderbook.add_order(Order::new(
 //         0,
-//         OrderType::GoodTillCancel,
+//         LimitPolicy::GoodTillCancel,
 //         1,
 //         Side::Buy,
 //         100,
@@ -593,7 +855,7 @@ fn test_snapshot_reports_level_aggregates() {
 //
 //     orderbook.add_order(Order::new(
 //         0,
-//         OrderType::GoodTillCancel,
+//         LimitPolicy::GoodTillCancel,
 //         2,
 //         Side::Buy,
 //         150,
@@ -602,7 +864,7 @@ fn test_snapshot_reports_level_aggregates() {
 //
 //     orderbook.add_order(Order::new(
 //         0,
-//         OrderType::GoodTillCancel,
+//         LimitPolicy::GoodTillCancel,
 //         3,
 //         Side::Sell,
 //         200,
@@ -611,7 +873,7 @@ fn test_snapshot_reports_level_aggregates() {
 //
 //     orderbook.add_order(Order::new(
 //         0,
-//         OrderType::GoodTillCancel,
+//         LimitPolicy::GoodTillCancel,
 //         4,
 //         Side::Sell,
 //         300,
