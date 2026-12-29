@@ -1,8 +1,8 @@
+use orderbook::{LimitPolicy, OrderType, Price, *};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::{Duration, Instant};
-use orderbook::{Price, OrderType, LimitPolicy, *};
 type OrderId = u32;
 type Quantity = u32;
 type ActorId = u32;
@@ -131,15 +131,18 @@ impl Exchange {
         let id = self.next_order_id;
         self.next_order_id += 1;
 
-        let new_order = match request.order_type{
-            OrderType::Limit{..} => Order::new(
+        let new_order = match request.order_type {
+            OrderType::Limit { .. } => Order::new(
                 request.actor_id,
-                OrderType::Limit{price: request.price.unwrap(), policy: request.order_type.get_policy().unwrap()},
+                OrderType::Limit {
+                    price: request.price.unwrap(),
+                    policy: request.order_type.get_policy().unwrap(),
+                },
                 id,
                 request.side,
                 request.quantity,
             ),
-               
+
             OrderType::Market => Order::new(
                 request.actor_id,
                 OrderType::Market,
@@ -147,10 +150,17 @@ impl Exchange {
                 request.side,
                 request.quantity,
             ),
-
         };
 
-        if new_order.is_ok() && matches!(request.order_type, OrderType::Limit{policy: LimitPolicy::GoodForDay, ..}) {
+        if new_order.is_ok()
+            && matches!(
+                request.order_type,
+                OrderType::Limit {
+                    policy: LimitPolicy::GoodForDay,
+                    ..
+                }
+            )
+        {
             let now = Instant::now();
             // grouping expiry within 10ms
             let bucket = Duration::from_millis(10);
@@ -321,7 +331,8 @@ mod tests {
             Side::Buy,
             Some(Price(NonZeroU32::new(100).unwrap())),
             10,
-        ).unwrap();
+        )
+        .unwrap();
         let events = exchange.handle_new_order(request)?;
         assert_eq!(exchange.next_order_id, 2);
         assert!(matches!(events[0], Event::OrderAccepted(1, _)));
@@ -340,7 +351,8 @@ mod tests {
             Side::Buy,
             Some(Price(NonZeroU32::new(100).unwrap())),
             10,
-        ).unwrap();
+        )
+        .unwrap();
         exchange.handle_new_order(request)?;
 
         let events = exchange.handle_cancel_order(CancelOrderRequest {
@@ -368,18 +380,17 @@ mod tests {
     #[test]
     fn test_process_new_order_command() -> Result<(), OrderbookError> {
         let mut exchange = create_exchange();
-        let request =
-            NewOrderRequest::new(
-                1,
-                OrderType::Limit {
-                    price: Price(NonZeroU32::new(100).unwrap()),
-                    policy: LimitPolicy::GoodTillCancel,
-                },
-                Side::Sell,
-                Some(Price(NonZeroU32::new(100).unwrap())),
-                5,
-            )
-            .unwrap();
+        let request = NewOrderRequest::new(
+            1,
+            OrderType::Limit {
+                price: Price(NonZeroU32::new(100).unwrap()),
+                policy: LimitPolicy::GoodTillCancel,
+            },
+            Side::Sell,
+            Some(Price(NonZeroU32::new(100).unwrap())),
+            5,
+        )
+        .unwrap();
         let cmd = Command::NewOrder(request);
         let events = exchange.process(cmd)?;
         assert!(matches!(events[0], Event::OrderAccepted(1, _)));
@@ -389,18 +400,17 @@ mod tests {
     #[test]
     fn test_process_cancel_command() -> Result<(), OrderbookError> {
         let mut exchange = create_exchange();
-        let request =
-            NewOrderRequest::new(
-                1,
-                OrderType::Limit {
-                    price: Price(NonZeroU32::new(100).unwrap()),
-                    policy: LimitPolicy::GoodTillCancel,
-                },
-                Side::Buy,
-                Some(Price(NonZeroU32::new(100).unwrap())),
-                10,
-            )
-            .unwrap();
+        let request = NewOrderRequest::new(
+            1,
+            OrderType::Limit {
+                price: Price(NonZeroU32::new(100).unwrap()),
+                policy: LimitPolicy::GoodTillCancel,
+            },
+            Side::Buy,
+            Some(Price(NonZeroU32::new(100).unwrap())),
+            10,
+        )
+        .unwrap();
         exchange.handle_new_order(request)?;
 
         let cmd = Command::Cancel(CancelOrderRequest {
@@ -415,18 +425,17 @@ mod tests {
     #[test]
     fn test_modify_order_cancels_and_creates_new() -> Result<(), OrderbookError> {
         let mut exchange = create_exchange();
-        let orig_request =
-            NewOrderRequest::new(
-                1,
-                OrderType::Limit {
-                    price: Price(NonZeroU32::new(100).unwrap()),
-                    policy: LimitPolicy::GoodTillCancel,
-                },
-                Side::Buy,
-                Some(Price(NonZeroU32::new(100).unwrap())),
-                10,
-            )
-            .unwrap();
+        let orig_request = NewOrderRequest::new(
+            1,
+            OrderType::Limit {
+                price: Price(NonZeroU32::new(100).unwrap()),
+                policy: LimitPolicy::GoodTillCancel,
+            },
+            Side::Buy,
+            Some(Price(NonZeroU32::new(100).unwrap())),
+            10,
+        )
+        .unwrap();
         exchange.handle_new_order(orig_request)?;
 
         let modify_req = ModifyOrderRequest {
@@ -435,7 +444,7 @@ mod tests {
             order_type: OrderType::Limit {
                 price: Price(NonZeroU32::new(150).unwrap()),
                 policy: LimitPolicy::GoodTillCancel,
-            },          
+            },
             side: Side::Sell,
             price: Price(NonZeroU32::new(150).unwrap()),
             quantity: 5,
@@ -445,7 +454,6 @@ mod tests {
         assert!(matches!(events[1], Event::OrderAccepted(2, _)));
         Ok(())
     }
-
 
     // #[test]
     // fn test_eod_pruning() -> Result<(), OrderbookError> {
@@ -462,7 +470,7 @@ mod tests {
     //                 Side::Buy,
     //                 Some(Price(NonZeroU32::new(100).unwrap())),
     //                 10,
-    //             )       
+    //             )
     //             .unwrap();
     //         let command = Command::NewOrder(request);
     //         let _ = exchange.process(command)?;

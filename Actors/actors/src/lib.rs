@@ -11,7 +11,6 @@
 // }
 
 // /* ========================= MARKET MAKER ========================= */
-
 // pub struct MarketMaker {
 //     actor_id: ActorId,
 //     bid_order_id: Option<OrderId>,
@@ -129,7 +128,6 @@
 // }
 
 // /* ========================= NOISE TRADER ========================= */
-
 // pub struct NoiseTrader {
 //     actor_id: ActorId,
 // }
@@ -169,7 +167,6 @@
 // }
 
 // /* ========================= TAKER ========================= */
-
 // pub struct Taker {
 //     actor_id: ActorId,
 // }
@@ -207,7 +204,6 @@
 // }
 
 // /* ========================= INFORMED TRADER ========================= */
-
 // pub struct InformedTrader {
 //     actor_id: ActorId,
 //     last_mid: Option<i32>,
@@ -258,7 +254,6 @@
 // }
 
 // /* ========================= LIQUIDITY SWEEPER ========================= */
-
 // pub struct LiquiditySweeper {
 //     actor_id: ActorId,
 // }
@@ -300,7 +295,6 @@
 // }
 
 // /* ========================= CONSTRUCTORS ========================= */
-
 // impl MarketMaker {
 //     pub fn new(actor_id: ActorId) -> Self {
 //         Self {

@@ -799,7 +799,13 @@ impl Orderbook {
 
             // update indicies, remove() shifts left
 
-            for (i, id) in level.order_ids.iter().enumerate().take(level.order_ids.len()).skip(idx) {
+            for (i, id) in level
+                .order_ids
+                .iter()
+                .enumerate()
+                .take(level.order_ids.len())
+                .skip(idx)
+            {
                 let moved_id = id;
 
                 if let Some(e) = self.order_index.get_mut(moved_id) {
