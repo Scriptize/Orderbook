@@ -86,7 +86,6 @@ type Quantity = u32;
 type OrderId = u32;
 type ActorId = u32;
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct Price(pub NonZeroU32);
 
