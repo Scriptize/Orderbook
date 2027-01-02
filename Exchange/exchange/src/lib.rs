@@ -10,7 +10,7 @@ type Price = i32;
 type Quantity = u32;
 type ActorId = u32;
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 pub enum Event {
     OrderAccepted(OrderId, ActorId),
     OrderRejected(RequestError, ActorId),
@@ -29,18 +29,7 @@ pub enum Event {
     OrderRemoved(OrderId, ActorId),
 }
 
-impl PartialEq for Event {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Event::OrderRemoved(a_id, a_actor), Event::OrderRemoved(b_id, b_actor)) => {
-                a_id == b_id && a_actor == b_actor
-            }
-            _ => false,
-        }
-    }
-}
-
-#[derive(Serialize, Clone, Copy, Debug)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 pub enum RequestError {
     InvalidQuantity,
     InvalidPrice,

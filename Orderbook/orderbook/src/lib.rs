@@ -63,14 +63,14 @@ type Quantity = u32;
 type OrderId = u32;
 type ActorId = u32;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct LevelInfo {
     pub price: Price,
     pub quantity: Quantity,
 }
 
 type LevelInfos = Vec<LevelInfo>;
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Clone, PartialEq)]
 pub struct OrderbookLevelInfos {
     bid_infos: LevelInfos,
     ask_infos: LevelInfos,
