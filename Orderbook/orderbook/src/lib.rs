@@ -119,7 +119,7 @@ impl std::fmt::Display for Price {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct LevelInfo {
     pub price: Price,
     pub quantity: Quantity,
